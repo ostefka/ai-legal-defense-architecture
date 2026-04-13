@@ -115,16 +115,15 @@ graph TB
         EID["🔐 Entra ID<br/><i>SSO · MFA · Conditional Access</i><br/>User Identity & Audit Trail"]
 
         subgraph "Virtual Network"
-            subgraph "Frontend Subnet"
+            subgraph "App Subnet (VNet Integrated)"
                 FE["🖥️ Frontend<br/><i>Container App</i><br/>Internal Ingress Only"]
-            end
-            subgraph "Backend Subnet"
                 BE["⚙️ Backend API<br/><i>Container App</i><br/>JWT Validation · RBAC"]
             end
-            subgraph "Data Subnet"
+            subgraph "Data Subnet (Private Endpoints)"
                 PG["🐘 PostgreSQL<br/><i>Private Endpoint</i>"]
+                KV2["🔑 Key Vault<br/><i>Private Endpoint</i>"]
             end
-            subgraph "AI Subnet"
+            subgraph "AI Subnet (Private Endpoints)"
                 OAI["🧠 Azure OpenAI<br/><i>Private Endpoint</i>"]
                 DI["📄 Doc Intelligence<br/><i>Private Endpoint</i>"]
             end
@@ -162,7 +161,7 @@ graph TB
 
 | Aspect | Detail |
 |--------|--------|
-| **Network** | All resources in VNet with private endpoints. No public IPs. |
+| **Network** | Container Apps VNet-integrated (internal ingress). PostgreSQL, OpenAI, Doc Intelligence, Key Vault via Private Endpoints. No public IPs. |
 | **Access** | ExpressRoute (dedicated, 1–10 Gbps) or Site-to-Site VPN (encrypted IPsec tunnel) |
 | **Authentication** | Entra ID with Conditional Access — MFA, device compliance, location-based policies |
 | **User Tracking** | Every action logged with Entra ID user principal (name, email, department) |
@@ -191,12 +190,12 @@ graph TB
 
     subgraph "Azure · Security Edge"
         AFD["🛡️ Azure Front Door<br/><i>WAF · DDoS Protection · CDN</i><br/>Custom Domain + TLS 1.3"]
-        APIM["🔀 API Management<br/><i>Rate Limiting · Usage Analytics</i><br/>API Versioning · Developer Portal"]
+        APIM["🔀 API Management<br/><i>validate-jwt Policy</i><br/>Rate Limiting · Usage Analytics<br/>API Versioning · Developer Portal"]
     end
 
-    subgraph "Azure · Private Backend (VNet)"
+    subgraph "Azure · Private Backend (VNet Integrated)"
         FE["🖥️ Frontend<br/><i>React SPA · Container App</i>"]
-        BE["⚙️ Backend API<br/><i>FastAPI · Container App</i><br/>JWT Validation · RBAC"]
+        BE["⚙️ Backend API<br/><i>FastAPI · Container App</i>"]
     end
 
     subgraph "Azure · Data & AI (Private Endpoints)"
@@ -214,9 +213,9 @@ graph TB
     U -.->|"SSO Login + MFA"| EID
     AFD -->|"Static Assets"| FE
     AFD -->|"WAF Filtered"| APIM
-    APIM -->|"VNet Injected"| BE
+    APIM -->|"VNet Integrated"| BE
     EID -.->|"JWT Token"| APIM
-    APIM -.->|"Token Validation"| EID
+    APIM -.->|"validate-jwt<br/>issuer + audience + signature"| EID
     FE --> BE
     BE -->|"Private"| PG
     BE -->|"Private"| OAI
@@ -239,9 +238,10 @@ graph TB
 
 | Aspect | Detail |
 |--------|--------|
-| **Network** | Public entry via Azure Front Door → APIM. Backend private in VNet with Private Endpoints. |
+| **Network** | Public entry via Azure Front Door → APIM. Container Apps VNet-integrated. Data & AI services via Private Endpoints. |
 | **Access** | Browser over internet — no VPN required. Protected by WAF + Entra ID SSO + MFA. |
 | **Authentication** | Entra ID OAuth2/OIDC — lawyers sign in with corporate credentials |
+| **JWT Validation** | APIM `validate-jwt` inbound policy checks issuer, audience, and signature against Entra ID JWKS endpoint. Rejects invalid/expired tokens before they reach the backend. |
 | **User Tracking** | Every API call logged with user identity, timestamp, case ID, action |
 | **API Governance** | APIM provides rate limiting, request/response logging, usage analytics, API versioning |
 | **DDoS / WAF** | Azure Front Door with WAF (OWASP 3.2 ruleset), DDoS L3/L4 protection |
